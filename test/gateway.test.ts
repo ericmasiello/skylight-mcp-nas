@@ -111,7 +111,7 @@ test('separate clients share one Skylight sign-in', async () => {
 });
 
 test('keeps the tool contract ixl-nas depends on', async () => {
-  // ixl-nas calls these two headlessly. A skylight-mcp bump that renames them,
+  // ixl-nas calls these four headlessly. A skylight-mcp bump that renames them,
   // drops their fields or adds a confirm gate must fail the image build.
   const client = await connect();
   const { tools } = await client.listTools();
@@ -122,9 +122,15 @@ test('keeps the tool contract ixl-nas depends on', async () => {
     return Object.keys(tool.inputSchema.properties ?? {});
   };
   const chore = properties('skylight_create_chore');
-  for (const field of ['summary', 'category_id', 'start']) assert.ok(chore.includes(field), `create_chore lacks ${field}`);
+  for (const field of ['summary', 'category_id', 'start', 'description']) assert.ok(chore.includes(field), `create_chore lacks ${field}`);
   assert.ok(!chore.includes('confirmToken'), 'skylight_create_chore gained a confirm gate');
   assert.ok(properties('skylight_resolve_member').includes('name'), 'resolve_member lacks name');
+  const list = properties('skylight_list_chores');
+  for (const field of ['after', 'before']) assert.ok(list.includes(field), `list_chores lacks ${field}`);
+  // update_chore carries confirmToken for apply_to 'this_and_future' / 'all';
+  // ixl-nas sends neither, so the gate never fires for it.
+  const update = properties('skylight_update_chore');
+  for (const field of ['id', 'summary', 'apply_to']) assert.ok(update.includes(field), `update_chore lacks ${field}`);
 });
 
 test('each client token can list tools', async () => {
