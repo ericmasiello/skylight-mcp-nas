@@ -150,6 +150,7 @@ The client token is the first lock; the tailnet policy at <https://login.tailsca
 - **Why Funnel targets the tag:** tagged devices are not in `autogroup:member`, so a Funnel attribute for `autogroup:member` stops applying the moment `skylight` is tagged. Funnel traffic (claude.ai, and OpenCode off the tailnet) doesn't go through the grants; only this attribute applies to it.
 - **The default allow-all rule must go,** in either form: `"acls": [{"action": "accept", "src": ["*"], "dst": ["*:*"]}]` or `"grants": [{"src": ["*"], "dst": ["*"], "ip": ["*"]}]`. Keep everything else already in the policy. An exit node or subnet routes need their own grant (`autogroup:internet`).
 - ixl-nas reaches the gateway in plain HTTP inside WireGuard, so its client token never leaves the tailnet.
+- ixl-nas serves its own IXL MCP server through Funnel too, so it adds `tag:ixl-nas` to the Funnel entry, a `tcp:443` grant and two `tests` to this policy: see [ixl-nas's Tailnet policy](https://github.com/ericmasiello/ixl-nas#tailnet-policy).
 
 ## Shipping a change
 
