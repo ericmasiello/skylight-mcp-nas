@@ -39,29 +39,47 @@ git fetch --quiet --tags --force origin
 previous=\$(git describe --tags --exact-match 2>/dev/null || echo none)
 git -c advice.detachedHead=false checkout --quiet 'refs/tags/$TAG'
 DOCKER=\$(command -v docker || echo /usr/local/bin/docker)
-docker_() { sudo -p "Synology DSM password for %u (not your Mac password): " "\$DOCKER" "\$@"; }
+sudo_prompt="Synology DSM password for %u (not your Mac password): "
+docker_() { sudo -p "\$sudo_prompt" "\$DOCKER" "\$@"; }
+# A from-scratch build outlasts sudo's 5-minute timestamp, and a second prompt
+# mid-script leaves the session idle until SSH drops it. Ask once here, then
+# refresh the timestamp every minute until this script exits.
+sudo -p "\$sudo_prompt" -v
+while sleep 60; do sudo -n -v; done >/dev/null 2>&1 &
+sudo_keepalive=\$!
+trap 'kill \$sudo_keepalive 2>/dev/null' EXIT
 echo "deploy: \$previous -> $TAG; building (tests run inside the build)"
 docker_ compose up -d --build
+rollback="roll back with: scripts/deploy.sh \$previous"
+[ "\$previous" = '$TAG' ] && rollback="previous: \$previous (already checked out)"
+# Containers on the NAS can take over a minute to start, so allow 3 min.
+fmt() { printf '%dm%02ds' \$((\$1 / 60)) \$((\$1 % 60)); }
 container=\$(docker_ compose ps -q skylight)
 status=starting
-for _ in \$(seq 1 30); do
+waited=0
+limit=180
+while :; do
   status=\$(docker_ inspect --format '{{.State.Health.Status}}' "\$container")
   [ "\$status" = healthy ] && break
-  sleep 2
+  [ \$waited -ge \$limit ] && break
+  echo "deploy: skylight is \$status; waited \$(fmt \$waited), giving up in \$(fmt \$((limit - waited)))"
+  sleep 10
+  waited=\$((waited + 10))
 done
 if [ "\$status" != healthy ]; then
-  echo "deploy: skylight is \$status, not healthy. Logs:" >&2
+  echo "deploy: skylight is \$status, not healthy after \$(fmt \$limit). Logs:" >&2
   docker_ compose logs --tail 40 skylight >&2
-  echo "deploy: roll back with: scripts/deploy.sh \$previous" >&2
+  echo "deploy: \$rollback" >&2
   exit 1
 fi
 echo "deploy: $TAG is live and healthy."
-echo "deploy: roll back with: scripts/deploy.sh \$previous"
+echo "deploy: \$rollback"
 EOF
 )
 # Sent base64-encoded so no quoting depends on the NAS login shell; sudo reads
-# the password from the terminal ssh -t allocates, not from the pipe.
+# the password from the terminal ssh -t allocates, not from the pipe. The
+# keepalive stops a long, quiet build from timing the session out.
 echo "deploy: sudo on the NAS will ask for your Synology DSM password (not your Mac password)."
-SSH_OPTS=()
+SSH_OPTS=(-o ServerAliveInterval=30 -o ServerAliveCountMax=6)
 ssh -G -o WarnWeakCrypto=no localhost >/dev/null 2>&1 && SSH_OPTS+=(-o WarnWeakCrypto=no)
 ssh ${SSH_OPTS[@]+"${SSH_OPTS[@]}"} -t "$NAS" "echo $(printf '%s' "$remote" | base64 | tr -d '\n') | base64 -d | bash"
